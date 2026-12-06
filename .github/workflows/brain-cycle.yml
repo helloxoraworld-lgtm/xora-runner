@@ -43,7 +43,7 @@ jobs:
         working-directory: room
         env:
           EVENT: ${{ github.event_name }}
-          FORCE: ${{ inputs.force == true }}
+          FORCE: ${{ github.event_name == 'push' || inputs.force == true }}
           ONLY: ${{ inputs.agents }}
           MODEL_API_KEY: ${{ secrets.BRAIN_MODEL_KEY }}
           TOKEN_PROBE: ${{ secrets.XORA_ROOM_TOKEN }}
