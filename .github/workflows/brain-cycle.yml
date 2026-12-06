@@ -64,6 +64,7 @@ jobs:
           FORCE: ${{ github.event_name == 'push' || inputs.force == true }}
           ONLY: ${{ inputs.agents }}
           MODEL_API_KEY: ${{ secrets.BRAIN_MODEL_KEY }}
+          STRIPE_READ_KEY: ${{ secrets.STRIPE_READ_KEY }}
           TOKEN_PROBE: ${{ secrets.XORA_ROOM_TOKEN }}
           AUTH_MODE: ${{ steps.app_room.outputs.token && 'app' || 'pat-fallback' }}
           SITE_PUSH_TOKEN: ${{ steps.app_site.outputs.token || secrets.SITE_PUSH_TOKEN }}
