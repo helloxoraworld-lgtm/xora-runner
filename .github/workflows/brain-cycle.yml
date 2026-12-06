@@ -5,6 +5,9 @@ name: brain-cycle
 on:
   schedule:
     - cron: "7 */2 * * *"
+  push:
+    branches: [main]
+    paths: ["trigger/**"]   # fallback start: one line appended by an external watchdog / NOX (contents write only)
   workflow_dispatch:
     inputs:
       force:
