@@ -24,11 +24,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
+      - name: mint GitHub App tokens (xora-brain-runner)
+        id: app_room
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.XORA_APP_ID }}
+          private-key: ${{ secrets.XORA_APP_PRIVATE_KEY }}
+          owner: helloxoraworld-lgtm
+          repositories: xora-room
       - name: checkout private repo
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: helloxoraworld-lgtm/xora-room
-          token: ${{ secrets.XORA_ROOM_TOKEN }}
+          token: ${{ steps.app_room.outputs.token || secrets.XORA_ROOM_TOKEN }}
           ref: main
           fetch-depth: 0
           path: room
@@ -37,6 +46,7 @@ jobs:
         env:
           WATCHDOG_SOURCE: public-runner
           TOKEN_PROBE: ${{ secrets.XORA_ROOM_TOKEN }}
+          AUTH_MODE: ${{ steps.app_room.outputs.token && 'app' || 'pat-fallback' }}
         run: |
           python3 brain/runner/token_expiry.py
           python3 brain/runner/watchdog.py

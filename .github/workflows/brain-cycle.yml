@@ -1,4 +1,4 @@
-# Public runner for a private repo. This repo holds workflows only; code and data stay private.
+# Public runner for a private repo. Auth: GitHub App xora-brain-runner (1h installation tokens); PAT secrets are fallback only. This repo holds workflows only; code and data stay private.
 # Logs show stage names and exit codes only. No artifacts. No pull_request triggers.
 name: brain-cycle
 
@@ -31,11 +31,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      - name: mint GitHub App tokens (xora-brain-runner)
+        id: app_room
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.XORA_APP_ID }}
+          private-key: ${{ secrets.XORA_APP_PRIVATE_KEY }}
+          owner: helloxoraworld-lgtm
+          repositories: xora-room
+      - name: mint site token (xora-site only)
+        id: app_site
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.XORA_APP_ID }}
+          private-key: ${{ secrets.XORA_APP_PRIVATE_KEY }}
+          owner: helloxoraworld-lgtm
+          repositories: xora-site
       - name: checkout private repo
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: helloxoraworld-lgtm/xora-room
-          token: ${{ secrets.XORA_ROOM_TOKEN }}
+          token: ${{ steps.app_room.outputs.token || secrets.XORA_ROOM_TOKEN }}
           ref: main
           fetch-depth: 0
           path: room
@@ -47,7 +65,8 @@ jobs:
           ONLY: ${{ inputs.agents }}
           MODEL_API_KEY: ${{ secrets.BRAIN_MODEL_KEY }}
           TOKEN_PROBE: ${{ secrets.XORA_ROOM_TOKEN }}
-          SITE_PUSH_TOKEN: ${{ secrets.SITE_PUSH_TOKEN }}
+          AUTH_MODE: ${{ steps.app_room.outputs.token && 'app' || 'pat-fallback' }}
+          SITE_PUSH_TOKEN: ${{ steps.app_site.outputs.token || secrets.SITE_PUSH_TOKEN }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
