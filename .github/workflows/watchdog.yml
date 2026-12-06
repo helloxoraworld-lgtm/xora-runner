@@ -1,0 +1,53 @@
+# Self-heal watchdog, independent of brain-cycle. Every 30 min (free on a public repo).
+# Reads the private repo's cycle trace; if stalled / failed / incomplete, re-dispatches brain-cycle here
+# and records the repair in the private repo. Logs show only the verdict kind.
+name: watchdog
+
+on:
+  schedule:
+    - cron: "17,47 * * * *"
+  workflow_run:
+    workflows: [brain-cycle]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  actions: write   # only to dispatch brain-cycle in this repo
+
+concurrency:
+  group: watchdog
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'helloxoraworld-lgtm/xora-runner' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion != 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: checkout private repo
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: helloxoraworld-lgtm/xora-room
+          token: ${{ secrets.XORA_ROOM_TOKEN }}
+          ref: main
+          fetch-depth: 0
+          path: room
+      - id: wd
+        working-directory: room
+        env:
+          WATCHDOG_SOURCE: public-runner
+          TOKEN_PROBE: ${{ secrets.XORA_ROOM_TOKEN }}
+        run: |
+          python3 brain/runner/token_expiry.py
+          python3 brain/runner/watchdog.py
+      - name: restart brain-cycle
+        if: steps.wd.outputs.restart == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run brain-cycle.yml -R "${{ github.repository }}" --ref main
+      - name: record repair in private repo
+        if: always()
+        working-directory: room
+        run: |
+          git config user.name "xora-brain"; git config user.email "brain@xora.local"
+          bash brain/runner/push.sh keep-mine "brain: watchdog ${{ steps.wd.outputs.kind }} restart=${{ steps.wd.outputs.restart }} (public runner)" brain/work/watchdog > /dev/null 2>&1 || echo "record push failed"
