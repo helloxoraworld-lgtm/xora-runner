@@ -1,6 +1,6 @@
 # Public runner for the private xora-room outreach engine (engine/). Deterministic code only; no model calls.
 # Logs show one counts-only summary line. Recipients, mail text and secrets never appear here (they stay in the private repo).
-# Secrets (repository secrets of THIS repo): GMAIL_APP_PASSWORD, BREVO_API_KEY. Missing secret = that channel is skipped, the rest keeps running.
+# Secrets (repository secrets of THIS repo): GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GMAIL_REFRESH_TOKEN (Gmail API, preferred); GMAIL_APP_PASSWORD (SMTP fallback); BREVO_API_KEY. Missing secret = that channel is skipped, the rest keeps running.
 name: outreach-engine
 
 on:
@@ -47,6 +47,9 @@ jobs:
       - name: one engine cycle (quiet)
         working-directory: room
         env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
         run: bash engine/ci/run.sh
