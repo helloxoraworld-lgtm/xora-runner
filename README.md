@@ -3,7 +3,7 @@
 Public CI runner. Contains workflows only. At run time it checks out a private repository with a
 narrowly scoped token secret, runs it, and pushes results back to that private repository.
 
-- Triggers: `schedule` and `workflow_dispatch` (and `workflow_run` for the watchdog). No `pull_request` / `pull_request_target`.
+- Triggers: `schedule` and `workflow_dispatch` (and `workflow_run` for the watchdog; outreach-engine also self-dispatches every 20 min and accepts a push to `ticks/outreach-engine`, because GitHub has been dropping `schedule` events on this repo). No `pull_request` / `pull_request_target`.
 - Logs show stage names and exit codes only (outreach-engine also prints one counts-only summary line: no recipients, no mail text, no secrets). No artifacts are uploaded.
 - Actions are pinned by commit SHA. Default token permissions are empty; the watchdog has `actions: write` only to re-dispatch brain-cycle.
 - Jobs only run in `helloxoraworld-lgtm/xora-runner` (forks do nothing; forks never receive secrets).

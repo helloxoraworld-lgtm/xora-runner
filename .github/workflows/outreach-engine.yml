@@ -1,14 +1,25 @@
 # Public runner for the private xora-room outreach engine (engine/). Deterministic code only; no model calls.
 # Logs show one counts-only summary line. Recipients, mail text and secrets never appear here (they stay in the private repo).
 # Secrets (repository secrets of THIS repo): GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GMAIL_REFRESH_TOKEN (Gmail API, preferred); GMAIL_APP_PASSWORD (SMTP fallback); BREVO_API_KEY. Missing secret = that channel is skipped, the rest keeps running.
+#
+# Schedule (cron) on this repo has been dropping most/all events (brain-cycle and watchdog too).
+# Keep cron as a backup, but do not depend on it: after each cycle, rearm dispatches the next run
+# with GITHUB_TOKEN (permissions.actions: write) and holds the concurrency group for 20 minutes
+# so runs stay ~20 min apart and do not overlap. First kick (and a manual fallback) is a push to
+# ticks/outreach-engine (not trigger/**, which would also start brain-cycle).
 name: outreach-engine
 
 on:
   schedule:
-    - cron: "4,24,44 * * * *"   # every 20 min; the engine itself only sends inside the JST sending window and spreads sends over the day
+    - cron: "4,24,44 * * * *"   # backup only; GitHub has not been delivering these
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["ticks/outreach-engine"]
 
-permissions: {}
+permissions:
+  actions: write
+  contents: read
 
 concurrency:
   group: outreach-engine
@@ -18,7 +29,7 @@ jobs:
   cycle:
     if: github.repository == 'helloxoraworld-lgtm/xora-runner'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - name: mint GitHub App token (xora-brain-runner, xora-room only)
         id: app_room
@@ -47,9 +58,43 @@ jobs:
       - name: one engine cycle (quiet)
         working-directory: room
         env:
+          XE_MAX_SECONDS: "600"
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
         run: bash engine/ci/run.sh
+
+  rearm:
+    needs: cycle
+    if: always() && github.repository == 'helloxoraworld-lgtm/xora-runner'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: hold 20-min spacing, then dispatch the next cycle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          python3 - <<'PY'
+          import os, time
+          from datetime import datetime, timezone
+          raw = os.environ.get("GITHUB_RUN_STARTED_AT") or ""
+          try:
+              start = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+          except Exception:
+              start = datetime.now(timezone.utc)
+          elapsed = (datetime.now(timezone.utc) - start).total_seconds()
+          sleep_s = int(max(30, min(1200, 1200 - elapsed)))
+          print(f"rearm: elapsed={elapsed:.0f}s sleep={sleep_s}s (no secrets)")
+          time.sleep(sleep_s)
+          PY
+          queued=$(gh run list -R "${GITHUB_REPOSITORY}" --workflow outreach-engine.yml --status queued --json databaseId --jq 'length')
+          echo "rearm: queued=${queued}"
+          if [ "${queued}" != "0" ]; then
+            echo "rearm: skip dispatch (a run is already queued)"
+            exit 0
+          fi
+          gh workflow run outreach-engine.yml -R "${GITHUB_REPOSITORY}" --ref main
+          echo "rearm: dispatched next outreach-engine"
