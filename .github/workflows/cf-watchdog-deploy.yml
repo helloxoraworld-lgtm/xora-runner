@@ -1,0 +1,62 @@
+# 外部の見張り（Cloudflare Workers Cron）を GitHub Actions から配備する。会長の手作業（PowerShell・コピペ）を無くすため。
+# 必要な Actions secret（このリポジトリ）: CLOUDFLARE_API_TOKEN（Workers の編集権限）と CLOUDFLARE_ACCOUNT_ID だけ。
+# GitHub 側の資格情報は既存の XORA_APP_ID / XORA_APP_PRIVATE_KEY から Worker の secret（APP_ID / APP_KEY）に入れる（PAT 不要）。
+# 起動: workflow_dispatch か、trigger/cf-deploy への push。公開ログには段の名前と終了コードだけを出す。
+name: cf-watchdog-deploy
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["trigger/cf-deploy"]
+permissions:
+  contents: read
+concurrency:
+  group: cf-watchdog-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: check cloudflare secrets
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ]; then
+            echo "stage secrets missing (CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID)"; exit 1
+          fi
+          echo "stage secrets ok"
+      - name: mint room token (xora-room only, read)
+        id: app_room
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.XORA_APP_ID }}
+          private-key: ${{ secrets.XORA_APP_PRIVATE_KEY }}
+          owner: helloxoraworld-lgtm
+          repositories: xora-room
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: helloxoraworld-lgtm/xora-room
+          token: ${{ steps.app_room.outputs.token }}
+          path: room
+          sparse-checkout: tools/cf-watchdog
+          persist-credentials: false
+      - name: deploy worker and set app secrets
+        working-directory: room/tools/cf-watchdog
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          APP_ID: ${{ secrets.XORA_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.XORA_APP_PRIVATE_KEY }}
+        run: |
+          set -u
+          umask 077
+          K=$(mktemp); K8=$(mktemp)
+          printf '%s\n' "$APP_PRIVATE_KEY" > "$K"
+          openssl pkcs8 -topk8 -nocrypt -in "$K" -out "$K8" >/dev/null 2>&1; echo "stage key rc=$?"
+          npx -y wrangler@3.114.17 deploy >/dev/null 2>&1; echo "stage deploy rc=$?"
+          printf '%s' "$APP_ID" | npx -y wrangler@3.114.17 secret put APP_ID >/dev/null 2>&1; echo "stage secret_app_id rc=$?"
+          npx -y wrangler@3.114.17 secret put APP_KEY < "$K8" >/dev/null 2>&1; r=$?; echo "stage secret_app_key rc=$r"
+          rm -f "$K" "$K8"
+          exit $r
