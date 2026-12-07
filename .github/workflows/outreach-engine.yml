@@ -1,0 +1,52 @@
+# Public runner for the private xora-room outreach engine (engine/). Deterministic code only; no model calls.
+# Logs show one counts-only summary line. Recipients, mail text and secrets never appear here (they stay in the private repo).
+# Secrets (repository secrets of THIS repo): GMAIL_APP_PASSWORD, BREVO_API_KEY. Missing secret = that channel is skipped, the rest keeps running.
+name: outreach-engine
+
+on:
+  schedule:
+    - cron: "4,24,44 * * * *"   # every 20 min; the engine itself only sends inside the JST sending window and spreads sends over the day
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: outreach-engine
+  cancel-in-progress: false
+
+jobs:
+  cycle:
+    if: github.repository == 'helloxoraworld-lgtm/xora-runner'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: mint GitHub App token (xora-brain-runner, xora-room only)
+        id: app_room
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.XORA_APP_ID }}
+          private-key: ${{ secrets.XORA_APP_PRIVATE_KEY }}
+          owner: helloxoraworld-lgtm
+          repositories: xora-room
+      - name: checkout private repo
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: helloxoraworld-lgtm/xora-room
+          token: ${{ steps.app_room.outputs.token || secrets.XORA_ROOM_TOKEN }}
+          ref: main
+          fetch-depth: 1
+          path: room
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with: { python-version: "3.12" }
+      - name: cache playwright browsers (form channel only)
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-chromium-1.49.1
+      - name: one engine cycle (quiet)
+        working-directory: room
+        env:
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+        run: bash engine/ci/run.sh
