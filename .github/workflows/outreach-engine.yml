@@ -70,7 +70,7 @@ jobs:
     needs: cycle
     if: always() && github.repository == 'helloxoraworld-lgtm/xora-runner'
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 22
     steps:
       - name: hold 20-min spacing, then dispatch the next cycle
         env:
@@ -78,15 +78,35 @@ jobs:
         run: |
           set -eu
           python3 - <<'PY'
-          import os, time
+          import json, os, time, urllib.request
           from datetime import datetime, timezone
-          raw = os.environ.get("GITHUB_RUN_STARTED_AT") or ""
-          try:
-              start = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-          except Exception:
+
+          def parse(raw):
+              raw = (raw or "").strip()
+              if not raw:
+                  return None
+              try:
+                  return datetime.fromisoformat(raw.replace("Z", "+00:00"))
+              except Exception:
+                  return None
+
+          start = parse(os.environ.get("GITHUB_RUN_STARTED_AT"))
+          if start is None:
+              # GITHUB_RUN_STARTED_AT is not a default Actions env var; read the run.
+              repo = os.environ["GITHUB_REPOSITORY"]
+              run_id = os.environ["GITHUB_RUN_ID"]
+              token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}/actions/runs/{run_id}",
+                  headers={"Accept": "application/vnd.github+json", "Authorization": f"Bearer {token}", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "xora-rearm"},
+              )
+              with urllib.request.urlopen(req, timeout=20) as r:
+                  start = parse(json.loads(r.read().decode()).get("run_started_at"))
+          if start is None:
               start = datetime.now(timezone.utc)
           elapsed = (datetime.now(timezone.utc) - start).total_seconds()
-          sleep_s = int(max(30, min(1200, 1200 - elapsed)))
+          # Leave ~60s for dispatch before the 22-min job timeout.
+          sleep_s = int(max(30, min(1200, 1260 - elapsed)))
           print(f"rearm: elapsed={elapsed:.0f}s sleep={sleep_s}s (no secrets)")
           time.sleep(sleep_s)
           PY
