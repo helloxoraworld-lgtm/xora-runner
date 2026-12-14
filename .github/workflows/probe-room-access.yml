@@ -1,0 +1,32 @@
+name: probe-room-access
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  probe:
+    if: github.repository == 'helloxoraworld-lgtm/xora-runner'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - id: app_room
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.XORA_APP_ID }}
+          private-key: ${{ secrets.XORA_APP_PRIVATE_KEY }}
+          owner: helloxoraworld-lgtm
+          repositories: xora-room
+      - name: http codes only
+        env:
+          APP: ${{ steps.app_room.outputs.token }}
+          PAT: ${{ secrets.XORA_ROOM_TOKEN }}
+        run: |
+          A=https://api.github.com/repos/helloxoraworld-lgtm/xora-room
+          for who in APP PAT; do
+            t="${!who}"; [ -n "$t" ] || { echo "$who: empty"; continue; }
+            for p in "" /actions/workflows /actions/runs?per_page=1 /actions/permissions /actions/secrets; do
+              c=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $t" "$A$p")
+              echo "$who GET $p -> $c"
+            done
+          done
+
