@@ -12,3 +12,5 @@ Secrets: `XORA_ROOM_TOKEN` (fine-grained PAT: only repo xora-room, Contents read
 optional `SITE_PUSH_TOKEN`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, `YOUTUBE_REFRESH_TOKEN`.
 
 Outreach engine (`outreach-engine.yml`, every 20 min): runs `engine/ci/run.sh` of xora-room (deterministic, no model calls). Optional secrets `GMAIL_APP_PASSWORD`, `BREVO_API_KEY`; a missing secret only skips that channel.
+
+Room poller (room-poll.yml, 2026-12-15): replaces the push/cron triggers of xora-room room-wake.yml and status.yml (private minutes were 90% used). Loops 45 min polling xora-room (brain/runner/room_poll.py), chains its own successor, cron backup 5,25,45, manual kick = push to ticks/room-poll. The NOX wake is sent by a repository_dispatch to xora-room (the NOX_WAKE_* secrets live only there). status.yml: cron 12,42, kick = push to ticks/status.
