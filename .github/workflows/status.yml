@@ -1,0 +1,47 @@
+# Moved here from the private xora-room (2026-12-15) to save private Actions minutes. Free on a public repo.
+# Runs xora-room brain/status/generate_status.py (deterministic, no model, no secrets used) and commits STATUS.md/json when changed.
+# room-poll.yml also regenerates STATUS when it is older than 30 min, so this cron is a backup; push to ticks/status = manual kick.
+name: status
+
+on:
+  schedule:
+    - cron: "12,42 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["ticks/status"]
+
+permissions: {}
+
+concurrency:
+  group: status
+  cancel-in-progress: false
+
+jobs:
+  status:
+    if: github.repository == 'helloxoraworld-lgtm/xora-runner'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: mint GitHub App token (xora-brain-runner, xora-room only)
+        id: app_room
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.XORA_APP_ID }}
+          private-key: ${{ secrets.XORA_APP_PRIVATE_KEY }}
+          owner: helloxoraworld-lgtm
+          repositories: xora-room
+      - name: checkout private repo
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: helloxoraworld-lgtm/xora-room
+          token: ${{ steps.app_room.outputs.token || secrets.XORA_ROOM_TOKEN }}
+          ref: main
+          fetch-depth: 0
+          path: room
+      - name: generate STATUS and commit if changed (quiet)
+        working-directory: room
+        run: |
+          python3 brain/status/generate_status.py > /dev/null; echo "stage generate rc=$?"
+          bash brain/runner/push.sh keep-mine "status: STATUS.md/json 更新 [skip ci]" brain/status/STATUS.md brain/status/STATUS.json > /dev/null 2>&1; echo "stage push rc=$?"

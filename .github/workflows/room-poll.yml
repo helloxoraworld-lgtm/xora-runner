@@ -1,0 +1,64 @@
+# Room poller for the private xora-room (moved here 2026-12-15: private Actions minutes were 90% used).
+# Replaces the push/cron triggers of xora-room room-wake.yml and status.yml. Free on a public repo.
+# Every ~15 s for 45 min: fetch xora-room main, route new room posts (room_wake.py), proxy reply (room_reply.py),
+# index-gap check, missed-wake backstop. To wake NOX it fires repository_dispatch "room-wake-send" at xora-room;
+# the private sender job holds NOX_WAKE_URL / NOX_WAKE_SECRET (those secrets do NOT exist in this repo).
+# Chain: each run queues its successor first (concurrency group holds it until this run ends), so there is no gap.
+# cron is only a backup (GitHub drops many scheduled events here); first kick / manual fallback = push to ticks/room-poll.
+# Logs are PUBLIC: the script prints counts and exit codes only.
+name: room-poll
+
+on:
+  schedule:
+    - cron: "5,25,45 * * * *"   # backup only
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["ticks/room-poll"]
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: room-poll
+  cancel-in-progress: false
+
+jobs:
+  poll:
+    if: github.repository == 'helloxoraworld-lgtm/xora-runner'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - name: mint GitHub App token (xora-brain-runner, xora-room only)
+        id: app_room
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.XORA_APP_ID }}
+          private-key: ${{ secrets.XORA_APP_PRIVATE_KEY }}
+          owner: helloxoraworld-lgtm
+          repositories: xora-room
+      - name: checkout private repo
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: helloxoraworld-lgtm/xora-room
+          token: ${{ steps.app_room.outputs.token || secrets.XORA_ROOM_TOKEN }}
+          ref: main
+          fetch-depth: 0
+          path: room
+      - name: queue the successor run (chain)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(gh run list -R "$GITHUB_REPOSITORY" --workflow room-poll.yml --limit 20 --json status --jq '[.[] | select(.status=="queued" or .status=="pending" or .status=="waiting")] | length' || echo err)
+          echo "successor: waiting=$n"
+          if [ "$n" = "0" ]; then gh workflow run room-poll.yml -R "$GITHUB_REPOSITORY" --ref main && echo "successor: dispatched"; fi
+      - name: poll the room (45 min)
+        working-directory: room
+        env:
+          ROOM_TOKEN: ${{ steps.app_room.outputs.token || secrets.XORA_ROOM_TOKEN }}
+          MODEL_API_KEY: ${{ secrets.BRAIN_MODEL_KEY }}
+        run: |
+          git config user.name "xora-brain"; git config user.email "brain@xora.local"
+          python3 brain/runner/room_poll.py --max-seconds 2700 --interval 15
