@@ -1,6 +1,9 @@
 name: probe-room-access
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["ticks/probe"]
 permissions: {}
 jobs:
   probe:
