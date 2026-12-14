@@ -17,32 +17,23 @@ jobs:
           private-key: ${{ secrets.XORA_APP_PRIVATE_KEY }}
           owner: helloxoraworld-lgtm
           repositories: xora-room
-      - name: summarize xora-room runs (counts only)
+      - name: counts only
         env:
           APP: ${{ steps.app_room.outputs.token }}
         run: |
           python3 - <<'PY'
-          import os, json, urllib.request, collections
+          import os, json, urllib.request, urllib.parse
           H={"Authorization":"Bearer "+os.environ["APP"],"Accept":"application/vnd.github+json"}
           def get(u):
               return json.load(urllib.request.urlopen(urllib.request.Request("https://api.github.com/repos/helloxoraworld-lgtm/xora-room"+u,headers=H)))
-          wfs={w["id"]:(w["name"],w["state"]) for w in get("/actions/workflows?per_page=50")["workflows"]}
-          print("workflows:",sorted(wfs.values()))
-          runs=[]
-          for page in range(1,6):
-              rs=get(f"/actions/runs?per_page=100&page={page}")["workflow_runs"]
-              runs+=rs
-              if len(rs)<100: break
-          c=collections.Counter((r["name"],r["event"]) for r in runs)
-          print("sample",len(runs),"latest",runs[0]["created_at"] if runs else None)
-          for k,v in sorted(c.items()): print(k,v)
-          for r in runs[:12]: print(r["created_at"],r["name"],r["event"],r["status"],r["conclusion"])
-          # billable ms per workflow over the sample (private repo: ubuntu)
-          tot=collections.Counter()
-          for r in runs[:100]:
-              try:
-                  t=get(f"/actions/runs/{r['id']}/timing")
-                  tot[r["name"]]+=t.get("billable",{}).get("UBUNTU",{}).get("total_ms",0)
-              except Exception as e: pass
-          print("billable minutes (latest 100 runs) by workflow:",{k:round(v/60000,1) for k,v in tot.items()})
+          wfs=get("/actions/workflows?per_page=50")["workflows"]
+          for since in ("2026-12-14T00:00:00Z","2026-12-15T00:00:00Z","2026-12-15T00:30:00Z"):
+              print("== since",since)
+              for w in wfs:
+                  row={}
+                  for ev in ("push","schedule","workflow_dispatch","workflow_run","repository_dispatch"):
+                      q=urllib.parse.urlencode({"per_page":1,"event":ev,"created":">="+since})
+                      n=get(f"/actions/workflows/{w['id']}/runs?{q}")["total_count"]
+                      if n: row[ev]=n
+                  print(w["name"],w["state"],row)
           PY
